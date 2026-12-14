@@ -1,6 +1,6 @@
 services:
   app:
-    image: chetan2308/flaskapp:v1.0
+    image: chetan2308/flaskapp:bd7ddb87a12f4ba7189851a89c91285a0f40571e
     restart: unless-stopped
     mem_limit: 128m
     cpus: 0.5
