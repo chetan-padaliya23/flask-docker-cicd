@@ -13,3 +13,7 @@ Docker, Docker Compose, Flask, gunicorn, PostgreSQL, GitHub Actions
 
 ## Run
 docker compose up -d
+
+cp .env.example .env
+# .env mein apna password daalo
+docker compose up -d
