@@ -20,7 +20,7 @@ def home():
     names = [row[0] for row in cur.fetchall()]
     cur.close()
     conn.close()
-    return "Students: " + ", ".join(names)
+    return "Students list: " + ", ".join(names)
 
 
 
