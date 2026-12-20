@@ -22,3 +22,39 @@ jobs:
           tags: |
             chetan2308/flaskapp:latest
             chetan2308/flaskapp:${{ github.sha }}
+
+  k8s-test:
+    needs: docker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: ci
+
+      - name: Create test secret
+        run: kubectl create secret generic db-secret --from-literal=POSTGRES_PASSWORD=ci-test-pass
+
+      - name: Deploy Postgres
+        run: |
+          kubectl apply -f k8s/postgres-svc.yaml -f k8s/postgres-sts.yaml
+          kubectl rollout status statefulset/postgres --timeout=120s
+
+      - name: Create students table
+        run: kubectl exec -i postgres-0 -- psql -U postgres < init.sql
+
+      - name: Deploy Flask
+        run: |
+          kubectl apply -f k8s/flask-app.yaml -f k8s/flask-svc.yaml
+          kubectl set image deployment/flask flask=chetan2308/flaskapp:${{ github.sha }}
+          kubectl rollout status deployment/flask --timeout=120s
+
+      - name: Smoke test
+        run: kubectl run smoke --rm -i --image=curlimages/curl --restart=Never -- curl -sf http://flask | grep Chetan
+
+      - name: Debug on failure
+        if: failure()
+        run: |
+          kubectl get pods -A
+          kubectl describe pods
