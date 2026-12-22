@@ -51,7 +51,11 @@ jobs:
           kubectl rollout status deployment/flask --timeout=120s
 
       - name: Smoke test
-        run: kubectl run smoke --rm -i --image=curlimages/curl --restart=Never -- curl -sf http://flask | grep Chetan
+        run: |
+          kubectl run smoke --image=curlimages/curl --restart=Never -- curl -sf --retry 5 --retry-delay 3 --retry-all-errors http://flask
+          kubectl wait --for=jsonpath='{.status.phase}'=Succeeded pod/smoke --timeout=90s
+          kubectl logs smoke
+          kubectl logs smoke | grep Chetan
 
       - name: Debug on failure
         if: failure()
