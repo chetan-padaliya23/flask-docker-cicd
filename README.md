@@ -191,7 +191,7 @@ Then open http://flask.localhost to see the students list.
 
 ### Limitations and next steps
 
-- Runs on a local kind cluster, not on a cloud cluster (planned: Azure AKS)
+- Runs on a local kind cluster, not on a cloud cluster
 - The DB Secret is created by hand and kept out of Git (next: Sealed Secrets or External Secrets)
 - Postgres backups are manual (`pg_dump`), a CronJob is the next step
 - Grafana has no persistent storage, so the dashboard is kept as JSON in `infra/`
