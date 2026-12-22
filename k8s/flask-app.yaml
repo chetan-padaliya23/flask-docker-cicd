@@ -13,7 +13,7 @@ spec:
     spec:
       containers:
         - name: flask
-          image: chetan2308/flaskapp:f2d0d28846e6644e901e232541a6337f081db3ac
+          image: chetan2308/flaskapp:5d1a286bd780ba8458e35ce6019ba499299e6f71
           ports:
             - containerPort: 5000
           readinessProbe:
