@@ -1,6 +1,6 @@
-# Flask + PostgreSQL on Docker Compose (with CI/CD)
+# Flask + PostgreSQL: Docker Compose to Kubernetes (GitOps)
 
-A small Flask web app that reads a list of students from a PostgreSQL database, packaged as a production-style Docker setup. Every `git push` to `main` automatically builds the image and pushes it to Docker Hub through GitHub Actions.
+A small Flask web app that reads a list of students from a PostgreSQL database. It runs with Docker Compose, and on Kubernetes with a full CI/CD and GitOps pipeline (GitHub Actions, Argo CD, Helm, Prometheus and Grafana).
 
 ## Architecture
 
@@ -15,7 +15,7 @@ Browser ──:5000──> Flask app (gunicorn) ──"db":5432──> PostgreSQ
 
 ## Tech stack
 
-Docker, Docker Compose, Python (Flask), gunicorn, PostgreSQL 16, GitHub Actions, Docker Hub
+Docker, Docker Compose, Python (Flask), gunicorn, PostgreSQL 16, GitHub Actions, Docker Hub, Kubernetes (kind), Helm, Traefik, Argo CD, Prometheus, Grafana
 
 ## Features
 
@@ -104,6 +104,98 @@ git push (main) ──> GitHub Actions ──> build image ──> push to Docke
 - Keeping secrets out of Git (`.env`, `.gitignore`, GitHub Secrets)
 - Building a CI/CD pipeline with GitHub Actions and Docker Hub
 - Debugging from logs, and verifying a project with a fresh `git clone`
+
+## Kubernetes and GitOps
+
+The same app also runs on Kubernetes. Every push to `main` is built, tested on a temporary cluster, and deployed by Argo CD without any manual `kubectl`.
+
+```
+git push (main)
+   |
+   v
+GitHub Actions
+   |-- build image --> Docker Hub (:latest and :<commit-sha>)
+   |-- test on a temporary kind cluster (Postgres + Flask + smoke test)
+   '-- commit the new image tag to k8s/flask-app.yaml
+   |
+   v
+Argo CD (watches Git, auto-sync + self-heal)
+   |
+   v
+Kubernetes (kind)
+   Traefik Ingress --> Flask (2 pods, HPA 2-5) --> Postgres StatefulSet + PVC
+Prometheus + Grafana for monitoring
+```
+
+### What is in `k8s/` (deployed by Argo CD)
+
+- `flask-app.yaml`: Deployment with readiness and liveness probes, resource requests/limits, DB password read from a Secret
+- `flask-svc.yaml`, `flask-hpa.yaml`: Service and HorizontalPodAutoscaler (CPU 50%, 2 to 5 replicas)
+- `postgres-sts.yaml`, `postgres-svc.yaml`: Postgres as a StatefulSet with its own PVC and a `pg_isready` readiness probe
+- `postgres-netpol.yaml`: NetworkPolicy, only Flask pods can reach Postgres on 5432
+- `ingress.yaml`: Ingress for `flask.localhost` through Traefik
+
+### What is in `infra/` (cluster setup, not deployed by Argo CD)
+
+`kind-config.yaml` (1 control-plane + 2 workers), `traefik-values.yaml`, `prometheus-values.yaml`, `grafana-values.yaml`, `argocd-app.yaml`, and the Grafana dashboard as JSON.
+
+### Run it on Kubernetes (kind)
+
+Requirements: Docker, kind, kubectl, Helm.
+
+```bash
+kind create cluster --name learn --config infra/kind-config.yaml
+
+# Ingress controller
+helm repo add traefik https://helm.traefik.io/traefik
+helm install traefik traefik/traefik -n traefik --create-namespace -f infra/traefik-values.yaml
+
+# Metrics for the HPA (--kubelet-insecure-tls is for local kind only)
+helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server/
+helm install metrics-server metrics-server/metrics-server -n kube-system --set 'args={--kubelet-insecure-tls}'
+
+# The DB secret is NOT in Git, create it by hand
+kubectl create secret generic db-secret --from-literal=POSTGRES_PASSWORD=<your-password>
+
+# Argo CD, then let it deploy k8s/ from this repo
+kubectl create namespace argocd
+kubectl apply -n argocd --server-side --force-conflicts -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+kubectl apply -f infra/argocd-app.yaml
+
+# Once postgres-0 is Running, create the students table
+kubectl exec -i postgres-0 -- psql -U postgres < init.sql
+```
+
+Then open http://flask.localhost to see the students list.
+
+### Problems I hit and how I solved them
+
+- **DNS broke after a laptop restart:** pods got `Could not resolve host`. CoreDNS logs showed it had started before the API server was ready ("waiting for Kubernetes API"). `kubectl rollout restart deployment coredns -n kube-system` fixed it.
+- **Traefik rollout stuck in `Pending`:** Traefik uses `hostPort`, and a node can give a port to only one pod, so the new pod could not start while the old one held it. `describe pod` events showed it. Deleting the old pod fixed it.
+- **CI failed with `psql` "server not running":** Postgres had no readiness probe, so Kubernetes marked it Ready while the database was still initialising. Added a `pg_isready` probe.
+- **`ingress-nginx` is retired:** I used Traefik instead.
+- **Helm schema error:** the Traefik chart expects `service.spec.type`, not `service.type`. `helm show values` showed the real key.
+- **`OOMKilled` (exit code 137):** reproduced it on purpose with a memory limit lower than the usage. The container logs were empty because the kernel kills the process without warning.
+- **Config drift:** deleting a Service or changing an image by hand gets reverted by Argo CD self-heal, and the readiness probe stopped a bad image from taking traffic.
+
+### What I learned (Kubernetes)
+
+- Pods, Deployments, ReplicaSets, rolling updates and rollbacks
+- Services, cluster DNS, Ingress, NodePort, NetworkPolicy
+- ConfigMaps, Secrets, PersistentVolumeClaims, StatefulSets, taking a `pg_dump` backup and restoring it
+- Readiness and liveness probes, requests and limits, HPA
+- Reading `describe`, Events and logs to debug `Pending`, `CrashLoopBackOff`, `ImagePullBackOff`, `OOMKilled`
+- RBAC basics, Helm charts (templates, values, upgrade, rollback)
+- GitOps with Argo CD, and CI that updates the image tag in Git
+- Prometheus and Grafana for cluster monitoring
+
+### Limitations and next steps
+
+- Runs on a local kind cluster, not on a cloud cluster (planned: Azure AKS)
+- The DB Secret is created by hand and kept out of Git (next: Sealed Secrets or External Secrets)
+- Postgres backups are manual (`pg_dump`), a CronJob is the next step
+- Grafana has no persistent storage, so the dashboard is kept as JSON in `infra/`
+- Flask has no `/metrics` endpoint yet, so Prometheus shows cluster metrics, not app metrics
 
 ## Author
 
