@@ -142,7 +142,7 @@ Prometheus + Grafana for monitoring
 
 ### Run it on Kubernetes (kind)
 
-Requirements: Docker, kind, kubectl, Helm.
+Requirements: Docker, kind, kubectl, Helm, and free host ports 80 and 443. Tested with kind v0.33.0 (Kubernetes v1.37), kubectl v1.36.1, Helm v3.22.2 and the Traefik chart 43.3.0. Newer chart versions may need small changes.
 
 ```bash
 kind create cluster --name learn --config infra/kind-config.yaml
