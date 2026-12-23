@@ -29,7 +29,17 @@ spec:
           containers:
             - name: backup
               image: postgres:16
-              command: ["sh", "-c", "pg_dump -h postgres -U postgres postgres > /backup/db-$(date +%F-%H%M).sql && ls -l /backup"]
+              command: ["sh", "-c"]
+              args:
+                - |
+                  set -e
+                  f=/backup/db-$(date +%F-%H%M).sql
+                  trap 'rm -f "$f.tmp"' EXIT
+                  pg_dump -h postgres -U postgres postgres > "$f.tmp"
+                  mv "$f.tmp" "$f"
+                  find /backup -name 'db-*.sql' -size 0 -delete
+                  find /backup -name 'db-*.sql' -mtime +7 -delete
+                  ls -l /backup
               env:
                 - name: PGPASSWORD
                   valueFrom:
