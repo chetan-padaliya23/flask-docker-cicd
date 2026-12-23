@@ -132,7 +132,8 @@ Prometheus + Grafana for monitoring
 - `flask-app.yaml`: Deployment with readiness and liveness probes, resource requests/limits, DB password read from a Secret
 - `flask-svc.yaml`, `flask-hpa.yaml`: Service and HorizontalPodAutoscaler (CPU 50%, 2 to 5 replicas)
 - `postgres-sts.yaml`, `postgres-svc.yaml`: Postgres as a StatefulSet with its own PVC and a `pg_isready` readiness probe
-- `postgres-netpol.yaml`: NetworkPolicy, only Flask pods can reach Postgres on 5432
+- `postgres-netpol.yaml`: NetworkPolicy, only Flask and the backup job can reach Postgres on 5432
+- `pg-backup.yaml`: CronJob that dumps the database every night to its own PVC
 - `ingress.yaml`: Ingress for `flask.localhost` through Traefik
 
 ### What is in `infra/` (cluster setup, not deployed by Argo CD)
@@ -193,7 +194,7 @@ Then open http://flask.localhost to see the students list.
 
 - Runs on a local kind cluster, not on a cloud cluster
 - The DB Secret is created by hand and kept out of Git (next: Sealed Secrets or External Secrets)
-- Postgres backups are manual (`pg_dump`), a CronJob is the next step
+- Backups run daily as a CronJob (`pg_dump` to a PVC, 7-day retention) and a restore test was done, but they live in the same cluster, so off-cluster backup storage is the next step
 - Grafana has no persistent storage, so the dashboard is kept as JSON in `infra/`
 - Flask has no `/metrics` endpoint yet, so Prometheus shows cluster metrics, not app metrics
 
